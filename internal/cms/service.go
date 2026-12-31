@@ -7,26 +7,27 @@ package cms
 import (
 	"bytes"
 	"fmt"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
 	"io"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/baktakt/kludd-cms/internal/id"
+	"github.com/baktakt/kludd-cms/internal/imagepipe"
 	"github.com/baktakt/kludd-cms/internal/model"
 	"github.com/baktakt/kludd-cms/internal/storage"
 )
 
+// DefaultMaxImagePixels is the default source-image pixel cap (40 megapixels).
+const DefaultMaxImagePixels int64 = 40_000_000
+
 // Service coordinates stores and validation.
 type Service struct {
-	Store         storage.Store
-	DefaultLocale string
-	MaxUpload     int64
-	now           func() time.Time
+	Store          storage.Store
+	DefaultLocale  string
+	MaxUpload      int64
+	MaxImagePixels int64
+	now            func() time.Time
 }
 
 // New returns a Service with UTC clock defaults.
@@ -38,10 +39,11 @@ func New(store storage.Store, locale string, maxUpload int64) *Service {
 		maxUpload = 32 << 20
 	}
 	return &Service{
-		Store:         store,
-		DefaultLocale: locale,
-		MaxUpload:     maxUpload,
-		now:           func() time.Time { return time.Now().UTC() },
+		Store:          store,
+		DefaultLocale:  locale,
+		MaxUpload:      maxUpload,
+		MaxImagePixels: DefaultMaxImagePixels,
+		now:            func() time.Time { return time.Now().UTC() },
 	}
 }
 
@@ -432,21 +434,27 @@ func (s *Service) UploadAssetFile(assetID, fileName, contentType string, r io.Re
 	if contentType == "" {
 		contentType = sniffContentType(buf)
 	}
-	n, err := s.Store.PutAssetFile(assetID, bytes.NewReader(buf))
-	if err != nil {
-		return nil, err
-	}
 	file := model.AssetFile{
 		URL:         "/assets/" + assetID + "/file",
 		FileName:    fileName,
 		ContentType: contentType,
-		Details:     model.AssetDetails{Size: n},
+		Details:     model.AssetDetails{Size: int64(len(buf))},
 	}
-	if strings.HasPrefix(contentType, "image/") {
-		if cfg, _, err := image.DecodeConfig(bytes.NewReader(buf)); err == nil {
-			file.Details.Image = &model.ImageDetails{Width: cfg.Width, Height: cfg.Height}
+	if looksLikeImage(contentType, buf) {
+		cfg, _, err := imagepipe.Inspect(bytes.NewReader(buf))
+		if err != nil {
+			return nil, errBadRequest("invalid image: " + err.Error())
 		}
+		if err := imagepipe.CheckPixels(cfg, s.MaxImagePixels); err != nil {
+			return nil, errBadRequest(err.Error())
+		}
+		file.Details.Image = &model.ImageDetails{Width: cfg.Width, Height: cfg.Height}
 	}
+	n, err := s.Store.PutAssetFile(assetID, bytes.NewReader(buf))
+	if err != nil {
+		return nil, err
+	}
+	file.Details.Size = n
 	if a.Fields.File == nil {
 		a.Fields.File = map[string]model.AssetFile{}
 	}
@@ -484,6 +492,9 @@ func (s *Service) PublishAsset(assetID string) (*model.Asset, error) {
 		a.Sys.FirstPublishedAt = &now
 	}
 	a.Published = &model.AssetSnapshot{Sys: a.Sys, Fields: a.Fields}
+	if err := s.Store.SnapshotPublishedAssetFile(assetID); err != nil {
+		return nil, err
+	}
 	if err := s.Store.PutAsset(a); err != nil {
 		return nil, err
 	}
@@ -504,7 +515,16 @@ func (s *Service) UnpublishAsset(assetID string) (*model.Asset, error) {
 	if err := s.Store.PutAsset(a); err != nil {
 		return nil, err
 	}
+	_ = s.Store.DeletePublishedAssetFile(assetID)
 	return s.Store.GetAsset(assetID)
+}
+
+func looksLikeImage(contentType string, buf []byte) bool {
+	if strings.HasPrefix(contentType, "image/") {
+		return true
+	}
+	sniffed := sniffContentType(buf)
+	return strings.HasPrefix(sniffed, "image/")
 }
 
 func sniffContentType(buf []byte) string {

@@ -15,9 +15,16 @@ type Cache struct {
 }
 
 // Key returns a stable cache filename for an asset version and options.
+// mode should be "published" or "preview" so draft variants never collide
+// with published ones.
 func Key(assetID string, version int, opts Options) string {
+	return KeyMode(assetID, version, "published", opts)
+}
+
+// KeyMode includes the visibility mode in the cache key.
+func KeyMode(assetID string, version int, mode string, opts Options) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s|%d|%d|%d|%s|%s|%d", assetID, version, opts.Width, opts.Height, opts.Fit, opts.Format, opts.Quality)
+	fmt.Fprintf(h, "%s|%d|%s|%d|%d|%s|%s|%d", assetID, version, mode, opts.Width, opts.Height, opts.Fit, opts.Format, opts.Quality)
 	sum := hex.EncodeToString(h.Sum(nil))
 	ext := ".bin"
 	switch opts.Format {

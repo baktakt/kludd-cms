@@ -67,7 +67,7 @@ Delivery (`/api/delivery/...`) is read-only and returns published resources. Que
 
 Preview (`/api/preview/...`) returns drafts and requires the preview key.
 
-Images are served at `/images/{id}` with optional transforms. Original files are at `/assets/{id}/file`.
+Published images are served at `/images/{id}` with optional transforms. Published original files are at `/assets/{id}/file`. Those routes follow delivery auth and hide drafts. Preview image and file routes live under `/api/preview/` and require the preview key. Publishing snapshots the asset binary so a later draft upload cannot change delivery bytes.
 
 JSON responses use Contentful-style `sys`, `fields`, and collection wrappers (`sys.type = Array`, `total`, `skip`, `limit`, `items`, optional `includes`).
 
@@ -85,7 +85,9 @@ Streamable HTTP is mounted at `/mcp`. POST accepts a single JSON-RPC message and
 
 ## Images
 
-Uploads are decoded with `image`, `image/jpeg`, `image/png`, and `image/gif`. Resize uses bilinear sampling implemented in `imagepipe`. Output is JPEG or PNG. The standard library cannot encode WebP or AVIF.
+Uploads inspect dimensions with `image.DecodeConfig` and reject sources above `KLUDD_MAX_IMAGE_PIXELS` before a full decode. The same check runs before transforms. Resize uses bilinear sampling implemented in `imagepipe`. Output is JPEG or PNG. The standard library cannot encode WebP or AVIF.
+
+A TypeScript Delivery API client lives in `clients/js`. It is not part of the Go binary.
 
 ## What this release does not include
 

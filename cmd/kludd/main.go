@@ -61,6 +61,7 @@ Environment:
   KLUDD_PREVIEW_KEY      Optional preview API key
   KLUDD_DEFAULT_LOCALE   Default locale (default en-US)
   KLUDD_MAX_UPLOAD_BYTES Maximum upload size
+  KLUDD_MAX_IMAGE_PIXELS Maximum source image pixels (default 40000000)
 
 `)
 }
@@ -82,6 +83,7 @@ func runServe(args []string) int {
 	defer store.Close()
 
 	svc := cms.New(store, cfg.DefaultLocale, cfg.MaxUploadBytes)
+	svc.MaxImagePixels = cfg.MaxImagePixels
 	mcpSrv := mcp.New(svc, Version)
 	srv := &httpapi.Server{
 		CMS:         svc,
@@ -121,6 +123,7 @@ func runMCP(args []string) int {
 	}
 	defer store.Close()
 	svc := cms.New(store, cfg.DefaultLocale, cfg.MaxUploadBytes)
+	svc.MaxImagePixels = cfg.MaxImagePixels
 	srv := mcp.New(svc, Version)
 	if err := srv.ServeStdio(os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)

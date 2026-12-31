@@ -285,6 +285,7 @@ func (s *Store) DeleteAsset(id string) error {
 		return err
 	}
 	_ = os.Remove(filepath.Join(s.dir, "files", id))
+	_ = os.Remove(filepath.Join(s.dir, "files", id+".published"))
 	delete(s.assets, id)
 	return s.appendJournal("delete", "asset", id)
 }
@@ -328,6 +329,64 @@ func (s *Store) OpenAssetFile(id string) (io.ReadCloser, error) {
 
 func (s *Store) DeleteAssetFile(id string) error {
 	err := os.Remove(filepath.Join(s.dir, "files", id))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+func (s *Store) SnapshotPublishedAssetFile(id string) error {
+	src := filepath.Join(s.dir, "files", id)
+	dst := filepath.Join(s.dir, "files", id+".published")
+	in, err := os.Open(src)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return storage.ErrNotFound{Kind: "asset file", ID: id}
+		}
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".tmp"
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	syncErr := out.Sync()
+	closeErr := out.Close()
+	if copyErr != nil {
+		os.Remove(tmp)
+		return copyErr
+	}
+	if syncErr != nil {
+		os.Remove(tmp)
+		return syncErr
+	}
+	if closeErr != nil {
+		os.Remove(tmp)
+		return closeErr
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func (s *Store) OpenPublishedAssetFile(id string) (io.ReadCloser, error) {
+	f, err := os.Open(filepath.Join(s.dir, "files", id+".published"))
+	if err == nil {
+		return f, nil
+	}
+	if !os.IsNotExist(err) {
+		return nil, err
+	}
+	// Older data directories published before the snapshot file existed.
+	return s.OpenAssetFile(id)
+}
+
+func (s *Store) DeletePublishedAssetFile(id string) error {
+	err := os.Remove(filepath.Join(s.dir, "files", id+".published"))
 	if os.IsNotExist(err) {
 		return nil
 	}

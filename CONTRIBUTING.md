@@ -19,7 +19,15 @@ go vet ./...
 make build
 ```
 
-No other toolchain is required. Do not add a `require` block to `go.mod`.
+No other toolchain is required for the Go server. Do not add a `require` block to `go.mod`.
+
+The optional JavaScript client in `clients/js` needs Node 18 or later:
+
+```bash
+make client-test
+```
+
+That client may use npm development tools such as TypeScript. It must keep zero runtime dependencies.
 
 ## Zero-dependency rule
 

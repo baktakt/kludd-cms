@@ -2,7 +2,7 @@ BINARY := bin/kludd
 VERSION ?= 0.1.0
 LDFLAGS := -s -w -X main.Version=$(VERSION)
 
-.PHONY: all build test vet fmt smoke clean
+.PHONY: all build test vet fmt smoke client client-test clean
 
 all: test build
 
@@ -25,5 +25,11 @@ fmt:
 smoke: build
 	./scripts/smoke.sh
 
+client:
+	cd clients/js && npm install && npm run build
+
+client-test:
+	cd clients/js && npm install && npm test
+
 clean:
-	rm -rf bin data
+	rm -rf bin data clients/js/dist

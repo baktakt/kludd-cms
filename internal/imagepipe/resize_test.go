@@ -42,4 +42,26 @@ func TestResizeAndCache(t *testing.T) {
 	if !ok || len(got) != len(res.Data) {
 		t.Fatal("cache miss")
 	}
+	if KeyMode("img", 1, "preview", Options{Width: 10, Format: "png"}) == key {
+		t.Fatal("preview and published cache keys must differ")
+	}
+}
+
+func TestRejectsOversizedConfig(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 20, 20))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, src); err != nil {
+		t.Fatal(err)
+	}
+	_, err := TransformLimit(bytes.NewReader(buf.Bytes()), Options{Width: 4, Format: "png"}, 100)
+	if err == nil {
+		t.Fatal("expected pixel limit error")
+	}
+	cfg, _, err := Inspect(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckPixels(cfg, 100); err == nil {
+		t.Fatal("expected CheckPixels to reject 400 pixels")
+	}
 }

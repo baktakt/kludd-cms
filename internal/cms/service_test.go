@@ -78,3 +78,20 @@ func TestAssetUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestUploadRejectsPixelBomb(t *testing.T) {
+	s := testService(t)
+	s.MaxImagePixels = 16
+	a, err := s.CreateAsset("bomb", "Bomb", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 8, 4))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UploadAssetFile(a.Sys.ID, "bomb.png", "image/png", bytes.NewReader(buf.Bytes())); err == nil {
+		t.Fatal("expected pixel limit rejection")
+	}
+}

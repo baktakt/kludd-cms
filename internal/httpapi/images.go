@@ -8,57 +8,86 @@ import (
 	"strings"
 
 	"github.com/baktakt/kludd-cms/internal/imagepipe"
+	"github.com/baktakt/kludd-cms/internal/model"
 )
 
 func (s *Server) serveAssetFile(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	a, err := s.CMS.GetAsset(id)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	f, err := s.CMS.Store.OpenAssetFile(id)
-	if err != nil {
-		writeError(w, 404, "NotFound", "asset file not found")
-		return
-	}
-	defer f.Close()
-	ctype := "application/octet-stream"
-	if file, ok := a.Fields.File[s.CMS.DefaultLocale]; ok && file.ContentType != "" {
-		ctype = file.ContentType
-	}
-	w.Header().Set("Content-Type", ctype)
-	_, _ = io.Copy(w, f)
+	s.serveBinary(w, r, false, false)
 }
 
 func (s *Server) serveImage(w http.ResponseWriter, r *http.Request) {
+	s.serveBinary(w, r, true, false)
+}
+
+func (s *Server) previewAssetFile(w http.ResponseWriter, r *http.Request) {
+	s.serveBinary(w, r, false, true)
+}
+
+func (s *Server) previewImage(w http.ResponseWriter, r *http.Request) {
+	s.serveBinary(w, r, true, true)
+}
+
+func (s *Server) serveBinary(w http.ResponseWriter, r *http.Request, transform, preview bool) {
+	if preview {
+		if !tokenOK(bearerOrQuery(r), s.PreviewKey) {
+			writeError(w, 401, "AccessDenied", "missing or invalid preview API key")
+			return
+		}
+	} else if s.DeliveryKey != "" && !tokenOK(bearerOrQuery(r), s.DeliveryKey) {
+		writeError(w, 401, "AccessDenied", "missing or invalid delivery API key")
+		return
+	}
+
 	id := r.PathValue("id")
 	a, err := s.CMS.GetAsset(id)
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
-	opts := parseImageOptions(r)
-	f, err := s.CMS.Store.OpenAssetFile(id)
+	if !preview && a.Published == nil {
+		writeError(w, 404, "NotFound", "asset is not published")
+		return
+	}
+
+	view := a
+	if !preview && a.Published != nil {
+		view = &model.Asset{Sys: a.Published.Sys, Fields: a.Published.Fields, Published: a.Published}
+	}
+
+	var f io.ReadCloser
+	if preview {
+		f, err = s.CMS.Store.OpenAssetFile(id)
+	} else {
+		f, err = s.CMS.Store.OpenPublishedAssetFile(id)
+	}
 	if err != nil {
 		writeError(w, 404, "NotFound", "asset file not found")
 		return
 	}
 	defer f.Close()
 
-	if !opts.NeedsTransform() {
-		ctype := "application/octet-stream"
-		if file, ok := a.Fields.File[s.CMS.DefaultLocale]; ok && file.ContentType != "" {
-			ctype = file.ContentType
-		}
+	opts := parseImageOptions(r)
+	cacheCtl := s.binaryCacheControl(preview)
+	if !transform || !opts.NeedsTransform() {
+		ctype := fileContentType(view, s.CMS.DefaultLocale)
 		w.Header().Set("Content-Type", ctype)
+		w.Header().Set("Cache-Control", cacheCtl)
+		if s.DeliveryKey != "" || preview {
+			w.Header().Set("Vary", "Authorization")
+		}
 		_, _ = io.Copy(w, f)
 		return
 	}
 
-	key := imagepipe.Key(id, a.Sys.Version, opts)
+	version := view.Sys.Version
+	mode := "published"
+	if preview {
+		mode = "preview"
+		version = a.Sys.Version
+	}
+	key := imagepipe.KeyMode(id, version, mode, opts)
 	if cached, ok := s.Cache.Get(key); ok {
-		writeImage(w, cached, contentTypeFor(opts, cached))
+		writeImage(w, cached, contentTypeFor(opts, cached), cacheCtl, s.DeliveryKey != "" || preview)
 		return
 	}
 	raw, err := io.ReadAll(f)
@@ -66,18 +95,40 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "ServerError", "failed to read asset")
 		return
 	}
-	res, err := imagepipe.Transform(bytes.NewReader(raw), opts)
+	res, err := imagepipe.TransformLimit(bytes.NewReader(raw), opts, s.CMS.MaxImagePixels)
 	if err != nil {
 		writeError(w, 400, "BadRequest", err.Error())
 		return
 	}
 	_ = s.Cache.Put(key, res.Data)
-	writeImage(w, res.Data, res.ContentType)
+	writeImage(w, res.Data, res.ContentType, cacheCtl, s.DeliveryKey != "" || preview)
 }
 
-func writeImage(w http.ResponseWriter, data []byte, ctype string) {
+func (s *Server) binaryCacheControl(preview bool) string {
+	if preview || s.DeliveryKey != "" {
+		return "private, no-store"
+	}
+	return "public, max-age=86400"
+}
+
+func fileContentType(a *model.Asset, locale string) string {
+	if file, ok := a.Fields.File[locale]; ok && file.ContentType != "" {
+		return file.ContentType
+	}
+	for _, file := range a.Fields.File {
+		if file.ContentType != "" {
+			return file.ContentType
+		}
+	}
+	return "application/octet-stream"
+}
+
+func writeImage(w http.ResponseWriter, data []byte, ctype, cacheCtl string, varyAuth bool) {
 	w.Header().Set("Content-Type", ctype)
-	w.Header().Set("Cache-Control", "public, max-age=31536000")
+	w.Header().Set("Cache-Control", cacheCtl)
+	if varyAuth {
+		w.Header().Set("Vary", "Authorization")
+	}
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.WriteHeader(200)
 	_, _ = w.Write(data)

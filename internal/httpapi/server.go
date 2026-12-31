@@ -76,6 +76,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /assets/{id}/file", s.serveAssetFile)
 	mux.HandleFunc("GET /images/{id}", s.serveImage)
+	mux.HandleFunc("GET /api/preview/assets/{id}/file", s.previewAssetFile)
+	mux.HandleFunc("GET /api/preview/images/{id}", s.previewImage)
 
 	if s.MCP != nil {
 		mux.Handle("/mcp", s.mcpHTTP())
@@ -112,6 +114,7 @@ func queryFilters(r *http.Request) map[string]string {
 		"locale": true, "include": true, "access_token": true,
 		"w": true, "h": true, "width": true, "height": true,
 		"fit": true, "fm": true, "format": true, "q": true, "quality": true,
+		"preview": true,
 	}
 	for k, vs := range r.URL.Query() {
 		if reserved[k] || len(vs) == 0 {

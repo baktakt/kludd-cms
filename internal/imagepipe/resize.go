@@ -40,9 +40,52 @@ type Result struct {
 	Height      int
 }
 
+// DefaultMaxPixels is the default source dimension cap used when a caller
+// does not pass an explicit limit (40 megapixels).
+const DefaultMaxPixels int64 = 40_000_000
+
+// Inspect reads image dimensions without decoding pixel data.
+func Inspect(src io.Reader) (image.Config, string, error) {
+	cfg, format, err := image.DecodeConfig(src)
+	if err != nil {
+		return image.Config{}, "", fmt.Errorf("decode image config: %w", err)
+	}
+	return cfg, format, nil
+}
+
+// CheckPixels rejects images whose width*height exceeds maxPixels.
+// A maxPixels value <= 0 disables the check.
+func CheckPixels(cfg image.Config, maxPixels int64) error {
+	if cfg.Width <= 0 || cfg.Height <= 0 {
+		return fmt.Errorf("invalid image dimensions %dx%d", cfg.Width, cfg.Height)
+	}
+	pixels := int64(cfg.Width) * int64(cfg.Height)
+	if maxPixels > 0 && pixels > maxPixels {
+		return fmt.Errorf("image has %d pixels, limit is %d", pixels, maxPixels)
+	}
+	return nil
+}
+
 // Transform decodes src, applies opts, and encodes the result.
+// Source dimensions are checked against DefaultMaxPixels before the full decode.
 func Transform(src io.Reader, opts Options) (*Result, error) {
-	img, format, err := image.Decode(src)
+	return TransformLimit(src, opts, DefaultMaxPixels)
+}
+
+// TransformLimit is Transform with an explicit source pixel cap.
+func TransformLimit(src io.Reader, opts Options, maxPixels int64) (*Result, error) {
+	raw, err := io.ReadAll(src)
+	if err != nil {
+		return nil, fmt.Errorf("read image: %w", err)
+	}
+	cfg, _, err := Inspect(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckPixels(cfg, maxPixels); err != nil {
+		return nil, err
+	}
+	img, format, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return nil, fmt.Errorf("decode image: %w", err)
 	}

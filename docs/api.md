@@ -37,6 +37,17 @@ Query: `content_type`, `limit`, `skip`, `order` (`sys.createdAt`, `-sys.updatedA
 
 Same paths under `/api/preview/`, returning drafts. Requires the preview key.
 
+## Files and images
+
+| Method | Path | Action |
+| --- | --- | --- |
+| GET | `/assets/{id}/file` | Published original file |
+| GET | `/images/{id}` | Published image, optional transform |
+| GET | `/api/preview/assets/{id}/file` | Draft original file (preview key) |
+| GET | `/api/preview/images/{id}` | Draft image, optional transform (preview key) |
+
+Published file and image routes use the delivery token when one is configured.
+
 ## Errors
 
 ```json
