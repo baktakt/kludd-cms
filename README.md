@@ -96,7 +96,9 @@ curl -sS -X PUT http://127.0.0.1:8080/api/management/assets/hero/published \
 curl -sS -o hero-small.jpg "http://127.0.0.1:8080/images/hero?w=320&h=180&fit=cover&fm=jpeg&q=80"
 ```
 
-Supported query parameters: `w`/`width`, `h`/`height`, `fit` (`contain`, `cover`, `fill`), `fm`/`format` (`jpeg`, `png`), `q`/`quality`. Transformed variants are cached under the data directory.
+`GET /images/{id}` and `GET /assets/{id}/file` follow the delivery rules: they serve only published assets, and they require the delivery token when `KLUDD_DELIVERY_KEY` is set (`Authorization: Bearer` or `access_token`). Draft files are available only on the preview routes `GET /api/preview/images/{id}` and `GET /api/preview/assets/{id}/file`, which require the preview key.
+
+Supported query parameters: `w`/`width`, `h`/`height`, `fit` (`contain`, `cover`, `fill`), `fm`/`format` (`jpeg`, `png`), `q`/`quality`. Transformed variants are cached under the data directory. Source images larger than `KLUDD_MAX_IMAGE_PIXELS` (default 40 megapixels) are rejected on upload and transform.
 
 The Go standard library has no WebP or AVIF encoder. This release encodes JPEG and PNG only.
 
@@ -150,8 +152,19 @@ Configuration comes from flags and `KLUDD_*` environment variables. Flags overri
 | Delivery key | `--delivery-key` | `KLUDD_DELIVERY_KEY` |
 | Preview key | `--preview-key` | `KLUDD_PREVIEW_KEY` |
 | Default locale | `--locale` | `KLUDD_DEFAULT_LOCALE` |
+| Max image pixels | `--max-image-pixels` | `KLUDD_MAX_IMAGE_PIXELS` |
 
-The management API always requires the management key. The delivery API is public unless a delivery key is configured. Preview uses the preview key, or the management key when no preview key is set.
+The management API always requires the management key. The delivery API is public unless a delivery key is configured. Preview uses the preview key, or the management key when no preview key is set. Published image and file URLs use the same delivery token rules.
+
+## JavaScript client
+
+A zero-runtime-dependency TypeScript client for the Delivery API lives in [`clients/js`](clients/js/). It wraps entry, asset, and content type reads, resolves `includes` links, and can fetch transformed images with an Authorization header for `<img>` use.
+
+```bash
+make client
+```
+
+See [clients/js/README.md](clients/js/README.md) for a copy-paste browser example.
 
 ## Architecture
 
@@ -167,6 +180,7 @@ internal/httpapi       Management, delivery, preview, images, MCP HTTP
 internal/imagepipe     Decode, bilinear resize, JPEG/PNG encode, disk cache
 internal/mcp           JSON-RPC 2.0 MCP server (stdio and Streamable HTTP)
 internal/web           Embedded landing page
+clients/js             TypeScript Delivery API client
 ```
 
 HTTP handlers and MCP tools both call `internal/cms`. Storage is behind `storage.Store`, so another backend can replace the file store later.
@@ -179,6 +193,7 @@ More detail: [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/](docs/).
 go test ./...
 go vet ./...
 make smoke
+make client-test
 ```
 
 ## Roadmap

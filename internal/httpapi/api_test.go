@@ -182,6 +182,9 @@ func TestManagementDeliveryAndImage(t *testing.T) {
 	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/jpeg" {
 		t.Fatalf("image: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
+	if cc := resp.Header.Get("Cache-Control"); cc != "public, max-age=86400" {
+		t.Fatalf("public cache control: %q", cc)
+	}
 	resp.Body.Close()
 
 	// second request should hit the disk cache

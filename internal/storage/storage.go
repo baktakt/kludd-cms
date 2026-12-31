@@ -31,6 +31,12 @@ type Store interface {
 	OpenAssetFile(id string) (io.ReadCloser, error)
 	DeleteAssetFile(id string) error
 
+	// SnapshotPublishedAssetFile copies the current draft binary to the
+	// published slot so later draft uploads cannot change delivery bytes.
+	SnapshotPublishedAssetFile(id string) error
+	OpenPublishedAssetFile(id string) (io.ReadCloser, error)
+	DeletePublishedAssetFile(id string) error
+
 	DataDir() string
 	Close() error
 }

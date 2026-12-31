@@ -12,6 +12,10 @@ coverage.html
 /data/
 *.tmp
 
+# JavaScript client
+clients/js/node_modules/
+clients/js/dist/
+
 # Editor and OS
 .idea/
 .vscode/

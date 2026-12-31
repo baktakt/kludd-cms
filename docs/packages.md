@@ -20,6 +20,7 @@ Read this before adding a package.
 | Roles | Auth checks in `internal/httpapi` and `internal/mcp`, policy in a new package |
 | Search | New `internal/search`, updated from `cms` on publish |
 | Alternate store | New package under `internal/storage/` |
+| Delivery client | `clients/js` (TypeScript, no runtime dependencies) |
 
 ## Tests
 
