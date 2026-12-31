@@ -1,0 +1,19 @@
+# Build output
+/bin/
+/dist/
+/kludd
+*.exe
+*.test
+*.out
+coverage.txt
+coverage.html
+
+# Runtime data
+/data/
+*.tmp
+
+# Editor and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
